@@ -9,6 +9,27 @@ export const loginSchema = yup.object({
   password: yup.string().required('Password is required'),
 });
 
+export const forgotOtpSchema = yup.object({
+  email: yup
+    .string()
+    .trim()
+    .email('Please enter a valid email address')
+    .required('Email is required'),
+});
+
+export const verifyOtpSchema = yup.object({
+  email: yup
+    .string()
+    .trim()
+    .email('Please enter a valid email address')
+    .required('Email is required'),
+  otp: yup
+    .string()
+    .trim()
+    .length(6, 'OTP must be 6 digits')
+    .required('OTP is required'),
+});
+
 export const registerSchema = yup.object({
   name: yup
     .string()

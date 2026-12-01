@@ -3,10 +3,22 @@ const User = require('../model/user.model');
 const Session = require('../../session/model/session.model');
 const { hashPassword, verifyPassword, signToken } = require('../../../utils/auth.util');
 
+const otpStore = new Map();
+const OTP_TTL_MS = 5 * 60 * 1000;
+
 async function register(req, res, next) {
   try {
     const { name, email, password, role, specialization } = req.body;
     const normalizedEmail = email.trim().toLowerCase();
+
+    if (role === 'Admin') {
+      const existingAdmin = await User.findOne({ role: 'Admin' });
+      if (existingAdmin) {
+        return res.status(409).json({
+          message: 'An Admin account already exists. Only one Admin is allowed.',
+        });
+      }
+    }
 
     const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
@@ -63,6 +75,85 @@ async function login(req, res, next) {
     if (user.status === 'Inactive') {
       return res.status(403).json({ message: 'Your account is inactive. Please contact an administrator.' });
     }
+
+    const token = signToken({
+      id: user._id.toString(),
+      role: user.role,
+    });
+
+    res.cookie('token', token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 24 * 60 * 60 * 1000,
+    });
+
+    return res.json({
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        specialization: user.specialization,
+        status: user.status,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function requestForgotOtp(req, res, next) {
+  try {
+    const normalizedEmail = req.body.email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    if (!user) {
+      return res.status(404).json({ message: 'No account found with this email' });
+    }
+    if (user.status === 'Inactive') {
+      return res.status(403).json({ message: 'Your account is inactive. Please contact an administrator.' });
+    }
+
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    otpStore.set(normalizedEmail, {
+      otp,
+      expiresAt: Date.now() + OTP_TTL_MS,
+    });
+
+    return res.json({
+      message: 'OTP generated (Testing Mode)',
+      otp,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function verifyForgotOtp(req, res, next) {
+  try {
+    const normalizedEmail = req.body.email.trim().toLowerCase();
+    const submittedOtp = req.body.otp.trim();
+
+    const record = otpStore.get(normalizedEmail);
+    if (!record || record.expiresAt < Date.now()) {
+      otpStore.delete(normalizedEmail);
+      return res.status(400).json({ message: 'OTP expired or not requested. Please resend OTP.' });
+    }
+
+    if (record.otp !== submittedOtp) {
+      return res.status(400).json({ message: 'Invalid OTP. Please try again.' });
+    }
+
+    const user = await User.findOne({ email: normalizedEmail });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    if (user.status === 'Inactive') {
+      return res.status(403).json({ message: 'Your account is inactive. Please contact an administrator.' });
+    }
+
+    otpStore.delete(normalizedEmail);
 
     const token = signToken({
       id: user._id.toString(),
@@ -283,6 +374,8 @@ async function deleteInstructor(req, res, next) {
 module.exports = {
   register,
   login,
+  requestForgotOtp,
+  verifyForgotOtp,
   logout,
   getMe,
   updateProfile,

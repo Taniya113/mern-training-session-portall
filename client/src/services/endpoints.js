@@ -2,6 +2,8 @@ export const API_ROUTES = {
   AUTH: {
     REGISTER: '/api/auth/register',
     LOGIN: '/api/auth/login',
+    FORGOT_OTP: '/api/auth/forgot-otp',
+    VERIFY_OTP: '/api/auth/verify-otp',
     LOGOUT: '/api/auth/logout',
     ME: '/api/auth/me',
     PROFILE: '/api/auth/profile',

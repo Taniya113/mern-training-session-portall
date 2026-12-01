@@ -22,6 +22,7 @@ async function getPublicOverview(req, res, next) {
       completedSessions,
       totalInstructors,
       totalTrainees,
+      adminCount,
       upcomingList,
     ] = await Promise.all([
       Session.countDocuments(),
@@ -29,6 +30,7 @@ async function getPublicOverview(req, res, next) {
       Session.countDocuments({ status: 'Completed' }),
       User.countDocuments({ role: 'Instructor' }),
       Trainee.countDocuments(),
+      User.countDocuments({ role: 'Admin' }),
       Session.find({ status: { $in: ['Scheduled', 'In Progress'] } })
         .select('name description dateTime maxCapacity status trainees instructor')
         .populate('instructor', 'name specialization')
@@ -54,6 +56,7 @@ async function getPublicOverview(req, res, next) {
         completedSessions,
         totalInstructors,
         totalTrainees,
+        hasAdmin: adminCount > 0,
       },
       upcomingSessions: sessionsPreview,
     });

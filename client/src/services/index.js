@@ -1,4 +1,4 @@
-import { apiRequest } from './apiClient';
+import { apiRequest, SERVER_URL } from './apiClient';
 import { API_ROUTES } from './endpoints';
 
 export const authService = {
@@ -11,6 +11,16 @@ export const authService = {
     apiRequest(API_ROUTES.AUTH.LOGIN, {
       method: 'POST',
       body: JSON.stringify(credentials),
+    }),
+  requestForgotOtp: (email) =>
+    apiRequest(API_ROUTES.AUTH.FORGOT_OTP, {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  verifyForgotOtp: (payload) =>
+    apiRequest(API_ROUTES.AUTH.VERIFY_OTP, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   logout: () =>
     apiRequest(API_ROUTES.AUTH.LOGOUT, {
@@ -48,7 +58,13 @@ export const userService = {
 };
 
 export const sessionService = {
-  getPublicOverview: () => apiRequest(API_ROUTES.SESSIONS.PUBLIC_OVERVIEW),
+  getPublicOverview: async () => {
+    const res = await fetch(`${SERVER_URL}${API_ROUTES.SESSIONS.PUBLIC_OVERVIEW}`);
+    if (!res.ok) {
+      throw new Error(`Failed to load public overview (${res.status})`);
+    }
+    return res.json();
+  },
   getDashboardStats: () => apiRequest(API_ROUTES.SESSIONS.DASHBOARD),
   getAll: (params = {}) => {
     const query = new URLSearchParams();
