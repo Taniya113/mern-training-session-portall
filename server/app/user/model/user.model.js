@@ -36,6 +36,14 @@ const userSchema = new mongoose.Schema(
       enum: ['Active', 'Inactive'],
       default: 'Active',
     },
+    forgotOtp: {
+      type: String,
+      select: false,
+    },
+    forgotOtpExpiresAt: {
+      type: Date,
+      select: false,
+    },
   },
   { timestamps: true }
 );

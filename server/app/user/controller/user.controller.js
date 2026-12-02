@@ -3,8 +3,37 @@ const User = require('../model/user.model');
 const Session = require('../../session/model/session.model');
 const { hashPassword, verifyPassword, signToken } = require('../../../utils/auth.util');
 
-const otpStore = new Map();
 const OTP_TTL_MS = 5 * 60 * 1000;
+
+function getCookieOptions() {
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  return {
+    httpOnly: true,
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
+    maxAge: 24 * 60 * 60 * 1000,
+  };
+}
+
+function sendAuthResponse(res, user, statusCode = 200) {
+  const token = signToken({
+    id: user._id.toString(),
+    role: user.role,
+  });
+
+  res.cookie('token', token, getCookieOptions());
+
+  return res.status(statusCode).json({
+    user: {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      specialization: user.specialization,
+      status: user.status,
+    },
+  });
+}
 
 async function register(req, res, next) {
   try {
@@ -33,28 +62,7 @@ async function register(req, res, next) {
       specialization: role === 'Instructor' && specialization ? specialization.trim() : '',
     });
 
-    const token = signToken({
-      id: user._id.toString(),
-      role: user.role,
-    });
-
-    res.cookie('token', token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
-
-    return res.status(201).json({
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        specialization: user.specialization,
-        status: user.status,
-      },
-    });
+    return sendAuthResponse(res, user, 201);
   } catch (err) {
     next(err);
   }
@@ -76,28 +84,7 @@ async function login(req, res, next) {
       return res.status(403).json({ message: 'Your account is inactive. Please contact an administrator.' });
     }
 
-    const token = signToken({
-      id: user._id.toString(),
-      role: user.role,
-    });
-
-    res.cookie('token', token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
-
-    return res.json({
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        specialization: user.specialization,
-        status: user.status,
-      },
-    });
+    return sendAuthResponse(res, user);
   } catch (err) {
     next(err);
   }
@@ -116,10 +103,9 @@ async function requestForgotOtp(req, res, next) {
     }
 
     const otp = String(Math.floor(100000 + Math.random() * 900000));
-    otpStore.set(normalizedEmail, {
-      otp,
-      expiresAt: Date.now() + OTP_TTL_MS,
-    });
+    user.forgotOtp = otp;
+    user.forgotOtpExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+    await user.save();
 
     return res.json({
       message: 'OTP generated (Testing Mode)',
@@ -135,17 +121,9 @@ async function verifyForgotOtp(req, res, next) {
     const normalizedEmail = req.body.email.trim().toLowerCase();
     const submittedOtp = req.body.otp.trim();
 
-    const record = otpStore.get(normalizedEmail);
-    if (!record || record.expiresAt < Date.now()) {
-      otpStore.delete(normalizedEmail);
-      return res.status(400).json({ message: 'OTP expired or not requested. Please resend OTP.' });
-    }
-
-    if (record.otp !== submittedOtp) {
-      return res.status(400).json({ message: 'Invalid OTP. Please try again.' });
-    }
-
-    const user = await User.findOne({ email: normalizedEmail });
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+forgotOtp +forgotOtpExpiresAt'
+    );
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
@@ -153,41 +131,30 @@ async function verifyForgotOtp(req, res, next) {
       return res.status(403).json({ message: 'Your account is inactive. Please contact an administrator.' });
     }
 
-    otpStore.delete(normalizedEmail);
+    if (!user.forgotOtp || !user.forgotOtpExpiresAt || user.forgotOtpExpiresAt < new Date()) {
+      user.forgotOtp = undefined;
+      user.forgotOtpExpiresAt = undefined;
+      await user.save();
+      return res.status(400).json({ message: 'OTP expired or not requested. Please resend OTP.' });
+    }
 
-    const token = signToken({
-      id: user._id.toString(),
-      role: user.role,
-    });
+    if (user.forgotOtp !== submittedOtp) {
+      return res.status(400).json({ message: 'Invalid OTP. Please try again.' });
+    }
 
-    res.cookie('token', token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000,
-    });
+    user.forgotOtp = undefined;
+    user.forgotOtpExpiresAt = undefined;
+    await user.save();
 
-    return res.json({
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        specialization: user.specialization,
-        status: user.status,
-      },
-    });
+    return sendAuthResponse(res, user);
   } catch (err) {
     next(err);
   }
 }
 
 function logout(req, res) {
-  res.clearCookie('token', {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-  });
+  const { maxAge: _maxAge, ...clearOpts } = getCookieOptions();
+  res.clearCookie('token', clearOpts);
   return res.json({ message: 'Logged out successfully' });
 }
 

@@ -20,9 +20,10 @@ var usersRouter = require('./routes/users');
 var sessionsRouter = require('./routes/sessions');
 var traineesRouter = require('./routes/trainees');
 
-require("./db")
+var connectDB = require('./db');
 
 var app = express();
+app.set('trust proxy', 1);
 
 // view engine setup
 app.set('views', path.join(__dirname, 'views'));
@@ -34,9 +35,27 @@ app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
 
+var configuredOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map(function(origin) {
+    return origin.trim().replace(/\/+$/, '');
+  })
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: function(origin, callback) {
+      if (!origin) return callback(null, true);
+      var normalized = origin.replace(/\/+$/, '');
+      if (
+        configuredOrigins.includes(normalized) ||
+        configuredOrigins.includes('*') ||
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized)
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
     credentials: true,
   })
 );
@@ -44,6 +63,14 @@ app.use(
 app.use('/', indexRouter);
 app.get('/api/health', function(req, res) {
   res.json({ status: 'ok' });
+});
+app.use('/api', async function(req, res, next) {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
 app.use('/api/auth', authRouter);
 app.use('/api/users', usersRouter);
